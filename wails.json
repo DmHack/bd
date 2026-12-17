@@ -1,0 +1,9 @@
+{
+  "$schema": "https://wails.io/schemas/config.v2.json",
+  "name": "NetCap",
+  "outputfilename": "NetCap",
+  "frontend:dir": "./public",
+  "author": {
+    "name": "DmHack"
+  }
+}

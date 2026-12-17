@@ -1,0 +1,166 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>NetCap Studio</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/d3/7.9.0/d3.min.js"></script>
+</head>
+<body>
+
+<!-- Полноэкранный холст сети -->
+<div class="stage">
+  <svg class="canvas" id="svg"></svg>
+</div>
+
+<!-- Верхний плавающий остров -->
+<header class="island">
+  <div class="island-group">
+    <button class="net-trigger" id="btnNetMenu">
+      <span class="status-dot"></span>
+      <span id="curNetName">Загрузка...</span>
+      <span class="chev">▾</span>
+    </button>
+    <button class="pill-btn" id="btnOpenNew" title="Создать или импортировать сеть">+ Новая</button>
+  </div>
+
+  <div class="island-sep"></div>
+
+  <div class="island-group">
+    <select class="mini-select" id="mode" title="Схема реалистической оценки">
+      <option value="equal">Равная (x ≥ v)</option>
+      <option value="weighted">Взвешенная (x ≥ v·w)</option>
+    </select>
+    <label class="mini-check" title="Ограничивать поток запросом абонента">
+      <input type="checkbox" id="demandCap" checked>
+      <span>Запрос</span>
+    </label>
+    <button class="run-btn" id="btnCalc">▶ Рассчитать</button>
+  </div>
+</header>
+
+<!-- Выпадающий список сетей из верхнего острова -->
+<div class="popover hidden" id="netPopover">
+  <div class="pop-head">Сохранённые сети</div>
+  <div class="pop-list" id="netList"></div>
+</div>
+
+<!-- Плашка несохранённых изменений -->
+<div class="save-pill hidden" id="dirtyBar">
+  <span>Есть несохранённые изменения</span>
+  <button class="pill-btn" id="btnRevert">Отменить</button>
+  <button class="run-btn small" id="btnSave">Сохранить</button>
+</div>
+
+<!-- Правый контекстный инспектор -->
+<aside class="inspector" id="inspector">
+  <div class="insp-body" id="inspBody"></div>
+</aside>
+
+<!-- Нижний Dock -->
+<nav class="dock">
+  <button class="dock-btn active" data-drawer="none" title="Только карта">Карта</button>
+  <button class="dock-btn" data-drawer="tables" title="Табличный редактор">Таблицы</button>
+  <button class="dock-btn" data-drawer="analytics" title="Аналитика и история">Аналитика</button>
+  <div class="dock-sep"></div>
+  <button class="dock-btn icon" id="btnZoomOut" title="Отдалить">−</button>
+  <button class="dock-btn icon" id="btnZoomFit" title="Вписать">⊡</button>
+  <button class="dock-btn icon" id="btnZoomIn" title="Приблизить">+</button>
+  <div class="dock-sep"></div>
+  <button class="dock-btn" id="btnExport" title="Экспорт JSON">Экспорт</button>
+</nav>
+
+<!-- Выдвижная панель: Таблицы -->
+<section class="sheet hidden" id="drawer-tables">
+  <div class="sheet-head">
+    <div class="sheet-tabs" id="paramTabs">
+      <button data-ptab="nodes" class="active">Узлы</button>
+      <button data-ptab="links">Линии</button>
+      <button data-ptab="subs">Абоненты</button>
+      <button data-ptab="tariffs">Тарифы</button>
+    </div>
+    <div class="sheet-actions">
+      <button class="pill-btn" id="btnAddNode">+ Узел</button>
+      <button class="pill-btn" id="btnAddLink">+ Линия</button>
+      <button class="close-btn" data-close>✕</button>
+    </div>
+  </div>
+  <div class="sheet-body">
+    <div class="pview active" id="pview-nodes">
+      <table id="tNodes"><thead><tr><th>ID</th><th>Роль</th><th>Мощность S</th><th>Интернет</th><th>Связей</th><th></th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="pview" id="pview-links">
+      <table id="tLinks"><thead><tr><th>ID</th><th>От</th><th>К</th><th>Пропускная c</th><th></th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="pview" id="pview-subs">
+      <div class="sub-adder">
+        <input id="custQ" placeholder="Поиск клиента в БД (имя или ID)...">
+        <select id="custPick"><option value="">Начните вводить имя</option></select>
+        <button class="pill-btn" id="btnAddSub">+ Подключить</button>
+      </div>
+      <table id="tSubs"><thead><tr><th>#</th><th>Клиент</th><th>Тариф</th><th>Узел</th><th>Договор ≥</th><th>Запрос ≤</th><th>Вес</th><th></th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="pview" id="pview-tariffs">
+      <table id="tTariffs"><thead><tr><th>Тариф</th><th class="num">Плата</th><th class="num">Минут</th><th class="num">Договор ≥</th><th class="num">Запрос ≤</th><th class="num">Вес</th></tr></thead><tbody></tbody></table>
+    </div>
+  </div>
+</section>
+
+<!-- Выдвижная панель: Аналитика и история -->
+<section class="sheet hidden" id="drawer-analytics">
+  <div class="sheet-head">
+    <div class="sheet-tabs" id="anaTabs">
+      <button data-atab="subs" class="active">По абонентам</button>
+      <button data-atab="hist">История запусков</button>
+    </div>
+    <button class="close-btn" data-close>✕</button>
+  </div>
+  <div class="sheet-body">
+    <div class="aview active" id="aview-subs">
+      <div class="ana-banner" id="calcMsg">Запустите расчёт, чтобы увидеть распределение потоков.</div>
+      <table id="tRes"><thead><tr><th>#</th><th>Абонент</th><th>Тариф</th><th>Узел</th><th class="num">Договор</th><th class="num">Оптимист.</th><th class="num">Поток</th><th>Доля</th></tr></thead><tbody></tbody></table>
+    </div>
+    <div class="aview" id="aview-hist">
+      <table id="tHist"><thead><tr><th>Время</th><th>Режим</th><th>Статус</th><th class="num">Оптимист.</th><th class="num">Реалист.</th><th class="num">Σ поток</th><th class="num">мс</th></tr></thead><tbody></tbody></table>
+    </div>
+  </div>
+</section>
+
+<!-- Модальное окно: Новая сеть / Импорт -->
+<div class="modal-bg hidden" id="modalNew">
+  <div class="modal">
+    <div class="modal-head">
+      <h2>Новая сеть</h2>
+      <button class="close-btn" id="btnCloseModal">✕</button>
+    </div>
+    <div class="sheet-tabs" id="modalTabs" style="margin-bottom:16px">
+      <button data-mtab="gen" class="active">Генератор</button>
+      <button data-mtab="imp">Импорт JSON</button>
+    </div>
+    <div class="mview active" id="mview-gen">
+      <div class="f"><label>Название</label><input id="gName" value="Сеть"></div>
+      <div class="g2">
+        <div class="f"><label>Узлов</label><input id="gNodes" type="number" value="16" min="5" max="150"></div>
+        <div class="f"><label>Шлюзов</label><input id="gGw" type="number" value="3" min="1" max="8"></div>
+        <div class="f"><label>Абонентов</label><input id="gSubs" type="number" value="24" min="0" max="1000"></div>
+        <div class="f"><label>Ср. степень</label><input id="gDeg" type="number" value="3" step="0.5" min="2" max="5"></div>
+        <div class="f"><label>Seed</label><input id="gSeed" type="number" placeholder="случайный"></div>
+        <div class="f"><label>Тариф</label><select id="gTariff"><option value="">Любой</option><option>Mini</option><option>Middle</option><option>Maxi</option></select></div>
+      </div>
+      <button class="run-btn full" id="btnGen" style="margin-top:8px">Создать сеть</button>
+    </div>
+    <div class="mview" id="mview-imp">
+      <div class="dropzone">
+        <p>Загрузите JSON-файл с описанием сети</p>
+        <button class="pill-btn" id="btnPickFile">Выбрать файл</button>
+        <input type="file" id="fileIn" accept="application/json" hidden>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="toast hidden" id="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
